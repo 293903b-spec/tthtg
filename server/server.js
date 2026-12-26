@@ -34,7 +34,14 @@ function parseMultipart(buf,ctype){
  return out;
 }
 function routePage(res,file){const p=path.join(WEB,file);if(!fs.existsSync(p))return text(res,404,'Not found');res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});fs.createReadStream(p).pipe(res);}
-function publicShop(id0){const s=db.shops.find(x=>x.id.toUpperCase()===String(id0).toUpperCase());if(!s)return null;return {...s,passwordHash:undefined,agent_token:undefined};}
+function publicShop(id0){
+  const s=db.shops.find(x=>x.id.toUpperCase()===String(id0).toUpperCase());
+  if(!s)return null;
+  const out={...s,passwordHash:undefined,agent_token:undefined};
+  out.price_bw = s.bw_price;
+  out.price_color = s.color_price;
+  return out;
+}
 function calcAmount(x){const pages=Math.max(1,Number(x.totalPages||1));const copies=Math.max(1,Number(x.copies||1));const price=(String(x.colorMode||'bw').toLowerCase().includes('color'))?Number(db.shops.find(s=>s.id===x.shopId)?.color_price||5):Number(db.shops.find(s=>s.id===x.shopId)?.bw_price||3);return pages*copies*price;}
 
 async function api(req,res,u){
