@@ -24,8 +24,7 @@ function readBody(req,limit=2*1024*1024){return new Promise((resolve,reject)=>{l
 async function bodyJson(req){const b=await readBody(req);try{return JSON.parse(b.toString('utf8')||'{}')}catch(e){throw new Error('INVALID_JSON')}}
 function bearer(req){const h=req.headers.authorization||'';return h.startsWith('Bearer ')?h.slice(7):'';}
 function auth(req){const t=bearer(req);const shopId=db.tokens[t];return shopId?db.shops.find(s=>s.id===shopId):null;}
-function seed(){if(db.shops.length)return;db.shops=[{id:'DEMO',name:'QR Se Print Demo Shop',address:'',phone:'',email:'',passwordHash:sha('1234'),paused:false,supply_warning:false,subscription_expired:false,shop_payment_mode:'both',online_allowed:false,color_price:5,bw_price:3,agent_token:'agent_demo',agent_id:null,created_at:new Date().toISOString()}];save();}
-seed();
+function seed(){if(db.shops.length)return;db.shops=[{id:'DEMO',name:'Manchanda Communication',address:'Green Valley Complex, near Medical Collage, Bhangrotu, Disst Mandi, 175021',phone:'01905293903',email:'293903b@gmail.com',passwordHash:sha('1234'),paused:false,supply_warning:false,subscription_expired:false,shop_payment_mode:'both',online_allowed:false,color_price:20,bw_price:10,agent_token:'agent_demo',agent_id:null,created_at:new Date().toISOString()}];save();}
 
 function parseMultipart(buf,ctype){
  const m=/boundary=(?:"([^"]+)"|([^;]+))/i.exec(ctype||''); if(!m) throw new Error('MULTIPART_BOUNDARY_MISSING');
