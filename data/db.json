@@ -6,7 +6,7 @@
       "address": "Green Valley Complex, near Medical Collage, Bhangrotu, Disst Mandi, 175021",
       "phone": "01905293903",
       "email": "293903b@gmail.com",
-      "passwordHash": "e0bc60c82713f64ef8a57c0c40d02ce24fd0141d5cc3086259c19b1e62a62bea",
+      "passwordHash": "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4",
       "paused": false,
       "supply_warning": false,
       "subscription_expired": false,
@@ -15,17 +15,14 @@
       "color_price": 20,
       "bw_price": 10,
       "price_bw": 10,
-      "price_color": 20
+      "price_color": 20,
       "agent_token": "agent_demo",
       "agent_id": "agent_manual",
-      "created_at": ""
+      "created_at": "2026-12-26T00:00:00.000Z"
     }
   ],
   "jobs": [],
-  "tokens": {
-    "tok_f2a50396a89b743b": "DEMO",
-    "tok_ebaa7b5a2455986e": "DEMO"
-  },
+  "tokens": {},
   "settings": {},
   "events": []
 }
