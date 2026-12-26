@@ -14,6 +14,8 @@
       "online_allowed": false,
       "color_price": 20,
       "bw_price": 10,
+      "price_bw": 10,
+      "price_color": 20
       "agent_token": "agent_demo",
       "agent_id": "agent_manual",
       "created_at": ""
