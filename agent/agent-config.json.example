@@ -1,7 +1,8 @@
 {
-  "ServerURL": "https://YOUR-RENDER-SERVICE.onrender.com",
+  "ServerURL": "https://tthtg-h47m.onrender.com",
   "ShopID": "DEMO",
   "AgentToken": "agent_demo",
-  "Printer": "",
+  "PrinterBW": "M15140 Series(Network) (Copy 1)",
+  "PrinterColor": "HP6998CE (HP Smart Tank 510 series)",
   "PollSeconds": 5
 }
