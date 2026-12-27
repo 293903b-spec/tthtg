@@ -105,6 +105,7 @@ async function api(req,res,u){
    j.colorMode = x.colorMode || j.colorMode;
    j.copies = x.copies || j.copies;
    j.totalPages = x.totalPages || j.totalPages;
+   j.selectedPages = x.selectedPages || "";
    j.amount=calcAmount({...x,shopId:j.shopId,totalPages:x.totalPages,copies:x.copies,colorMode:x.colorMode});
    save();
    return json(res,200,{success:true,amount:j.amount});
