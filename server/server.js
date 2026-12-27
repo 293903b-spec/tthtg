@@ -24,7 +24,31 @@ function readBody(req,limit=2*1024*1024){return new Promise((resolve,reject)=>{l
 async function bodyJson(req){const b=await readBody(req);try{return JSON.parse(b.toString('utf8')||'{}')}catch(e){throw new Error('INVALID_JSON')}}
 function bearer(req){const h=req.headers.authorization||'';return h.startsWith('Bearer ')?h.slice(7):'';}
 function auth(req){const t=bearer(req);const shopId=db.tokens[t];return shopId?db.shops.find(s=>s.id===shopId):null;}
-function seed(){if(db.shops.length)return;db.shops=[{id:'DEMO',name:'Manchanda Communication',address:'Green Valley Complex, near Medical Collage, Bhangrotu, Disst Mandi, 175021',phone:'01905293903',email:'293903b@gmail.com',passwordHash:sha('1234'),paused:false,supply_warning:false,subscription_expired:false,shop_payment_mode:'both',online_allowed:false,color_price:20,bw_price:10,agent_token:'agent_demo',agent_id:null,created_at:new Date().toISOString()}];save();}
+function seed(){
+  if(db.shops.length)return;
+  db.shops=[{
+    id:'DEMO',
+    name:'Manchanda Communication',
+    address:'Green Valley Complex, near Medical Collage, Bhangrotu, Disst Mandi, 175021',
+    phone:'01905293903',
+    email:'293903b@gmail.com',
+    passwordHash:sha('1234'),
+    paused:false,
+    supply_warning:false,
+    subscription_expired:false,
+    shop_payment_mode:'both',
+    online_allowed:false,
+    color_price:20,
+    bw_price:10,
+    price_bw:10,
+    price_color:20,
+    agent_token:'agent_demo',
+    agent_id:null,
+    created_at:new Date().toISOString()
+  }];
+  save();
+}
+seed();
 
 function parseMultipart(buf,ctype){
  const m=/boundary=(?:"([^"]+)"|([^;]+))/i.exec(ctype||''); if(!m) throw new Error('MULTIPART_BOUNDARY_MISSING');
@@ -37,6 +61,7 @@ function publicShop(id0){
   const s=db.shops.find(x=>x.id.toUpperCase()===String(id0).toUpperCase());
   if(!s)return null;
   const out={...s,passwordHash:undefined,agent_token:undefined};
+  // फ्रंटएंड (print.html) को price_bw / price_color चाहिए
   out.price_bw = s.bw_price;
   out.price_color = s.color_price;
   return out;
@@ -58,7 +83,7 @@ async function api(req,res,u){
  if(p==='/api/shop/login'&&req.method==='POST'){const x=await bodyJson(req);const s=db.shops.find(q=>q.id.toUpperCase()===String(x.shopId||'').toUpperCase());if(!s||s.passwordHash!==sha(String(x.password||'')))return json(res,401,{success:false,error:'Invalid Shop ID or Password'});const t=id('tok');db.tokens[t]=s.id;save();return json(res,200,{success:true,token:t,shop:publicShop(s.id)});}
  if(p==='/api/demo/request'&&req.method==='POST'){
    const x=await bodyJson(req); let sid='DEMO'+Math.floor(Math.random()*9000+1000); while(db.shops.some(s=>s.id===sid)) sid='DEMO'+Math.floor(Math.random()*9000+1000);
-   const s={id:sid,name:String(x.name||'Demo Shop').slice(0,100),address:'',phone:String(x.mobile||x.phone||''),email:String(x.email||''),passwordHash:sha('1234'),paused:false,supply_warning:false,subscription_expired:false,shop_payment_mode:'both',online_allowed:false,color_price:10,bw_price:5,agent_token:id('agent'),agent_id:null,created_at:new Date().toISOString()}; db.shops.push(s); save(); return json(res,200,{success:true,shopId:sid,password:'1234',shop:publicShop(sid)});
+   const s={id:sid,name:String(x.name||'Demo Shop').slice(0,100),address:'',phone:String(x.mobile||x.phone||''),email:String(x.email||''),passwordHash:sha('1234'),paused:false,supply_warning:false,subscription_expired:false,shop_payment_mode:'both',online_allowed:false,color_price:10,bw_price:5,price_bw:5,price_color:10,agent_token:id('agent'),agent_id:null,created_at:new Date().toISOString()}; db.shops.push(s); save(); return json(res,200,{success:true,shopId:sid,password:'1234',shop:publicShop(sid)});
  }
  if(p==='/api/shop/set-password'&&req.method==='POST'){const x=await bodyJson(req);const s=db.shops.find(q=>q.id.toUpperCase()===String(x.shopId||'').toUpperCase());if(!s)return json(res,404,{success:false,error:'Shop not found'});if(String(x.newPassword||'').length<4)return json(res,400,{success:false,error:'Password too short'});s.passwordHash=sha(x.newPassword);save();return json(res,200,{success:true});}
  const sm=p.match(/^\/api\/shop\/([^/]+)$/);if(sm&&req.method==='GET'){const s=publicShop(decodeURIComponent(sm[1]));if(!s)return json(res,404,{error:'Shop Nahi Mila'});return json(res,200,s);}
@@ -70,7 +95,20 @@ async function api(req,res,u){
  if(p==='/api/upload'&&req.method==='POST'){const b=await readBody(req,MAX_UPLOAD+5*1024*1024);const mp=parseMultipart(b,req.headers['content-type']);if(!mp.file)return json(res,400,{success:false,error:'File missing'});const fid=id('file');const ext=path.extname(mp.file.name||'').toLowerCase()||'.bin';const safe=fid+ext;fs.writeFileSync(path.join(UPLOAD_DIR,safe),mp.file.data);return json(res,200,{success:true,public_id:fid,secure_url:'/files/'+safe,url:'/files/'+safe,uploadToken:mp.fields.uploadToken||id('up')});}
  if(p==='/api/upload/confirm'&&req.method==='POST'){const x=await bodyJson(req);const s=db.shops.find(q=>q.id===x.shopId);if(!s)return json(res,404,{success:false,error:'Shop not found'});const job={id:'JOB-'+Date.now().toString(36).toUpperCase(),shopId:s.id,status:'waiting',payment_status:'unpaid',file_url:x.secureUrl||'',file_name:x.fileName||'document',publicId:x.publicId||'',copies:Number(x.copies||1),colorMode:x.colorMode||'bw',totalPages:Number(x.totalPages||1),paperSize:x.paperSize||'A4',orientation:x.orientation||'portrait',duplex:!!x.duplex,amount:calcAmount(x),created_at:new Date().toISOString(),accepted_at:null,completed_at:null};db.jobs.push(job);save();return json(res,200,{success:true,jobId:job.id,amount:job.amount});}
  const jobm=p.match(/^\/api\/jobs\/([^/]+)\/feedback$/);if(jobm&&req.method==='POST'){return json(res,200,{success:true});}
- if(p==='/api/payment/counter'&&req.method==='POST'){const x=await bodyJson(req);const j=db.jobs.find(q=>q.id===x.jobId);if(!j)return json(res,404,{success:false,error:'Job not found'});j.status='waiting';j.payment_status='counter';j.amount=calcAmount({...x,shopId:j.shopId,totalPages:x.totalPages,copies:x.copies,colorMode:x.colorMode});save();return json(res,200,{success:true,amount:j.amount});}
+ if(p==='/api/payment/counter'&&req.method==='POST'){
+   const x=await bodyJson(req);
+   const j=db.jobs.find(q=>q.id===x.jobId);
+   if(!j)return json(res,404,{success:false,error:'Job not found'});
+   j.status='waiting';
+   j.payment_status='counter';
+   // colorMode (और copies/totalPages) ज़रूर अपडेट करें, ताकि एजेंट को सही मोड मिले
+   j.colorMode = x.colorMode || j.colorMode;
+   j.copies = x.copies || j.copies;
+   j.totalPages = x.totalPages || j.totalPages;
+   j.amount=calcAmount({...x,shopId:j.shopId,totalPages:x.totalPages,copies:x.copies,colorMode:x.colorMode});
+   save();
+   return json(res,200,{success:true,amount:j.amount});
+ }
  if(p==='/api/payment/online/create'&&req.method==='POST'){const x=await bodyJson(req);const j=db.jobs.find(q=>q.id===x.jobId);if(!j)return json(res,404,{success:false,error:'Job not found'});if(!process.env.RAZORPAY_KEY_ID||!process.env.RAZORPAY_KEY_SECRET)return json(res,503,{success:false,error:'Online payment is not configured. Use Counter Payment or add Razorpay credentials.'});return json(res,501,{success:false,error:'Payment gateway adapter requires production credentials/configuration.'});}
  if(p==='/api/payment/razorpay/verify'&&req.method==='POST')return json(res,501,{success:false,error:'Configure Razorpay server verification first'});
  if(p==='/api/admin/jobs'&&req.method==='GET'){const s=auth(req);if(!s)return json(res,401,{error:'Unauthorized'});return json(res,200,{success:true,jobs:db.jobs.filter(j=>j.shopId===s.id).sort((a,b)=>b.created_at.localeCompare(a.created_at))});}
