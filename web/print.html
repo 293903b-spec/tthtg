@@ -491,7 +491,7 @@ body{font-family:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI'
       <button onclick="downloadMyPdf()" style="width:100%;background:#166534;color:#fff;border:none;border-radius:12px;padding:14px;font-family:'Plus Jakarta Sans',sans-serif;font-weight:800;font-size:15px;cursor:pointer;">⬇️ PDF Download Karo</button>
     </div>
 
-    <!-- ⭐ GOOGLE REVIEW BOX (नया जोड़ा गया) -->
+    <!-- ⭐ GOOGLE REVIEW BOX -->
     <div id="googleReviewBox" style="margin:16px 0;padding:16px;background:#fffbeb;border:1.5px solid #fde68a;border-radius:14px;text-align:center;">
       <div style="font-size:14px;font-weight:800;color:#92400e;margin-bottom:4px;">⭐ सेवा कैसी लगी?</div>
       <div style="font-size:11.5px;color:#a16207;margin-bottom:12px;">Google पर अपनी राय ज़रूर दें — 10 सेकंड लगेंगे</div>
@@ -534,8 +534,724 @@ body{font-family:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI'
 <div class="toast" id="toast"></div>
 
 <script>
-// यहाँ से आपका पूरा JavaScript आता है — जो आपने पहले भेजा था वही।
-// (नीचे का हिस्सा आपकी कटी हुई फ़ाइल के बाद का है, जिसे पूरा किया गया है।)
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+const shopId = location.pathname.split('/').pop();
+
+let state = {
+  priceBW: 5, priceColor: 10,
+  colorMode: 'bw', copies: 1, duplex: false, shopDuplexMode: '', priceBwDuplex: 0, priceColorDuplex: 0,
+  duplexBwOn: true, duplexColorOn: true, paperSize: 'a4', orientation: 'portrait', service: 'doc', photoCount: 0,
+  jobId: null,
+  shopPaymentMode: 'both', shopGateway: '', razorpayKeyId: '',
+  onlineAllowed: false, counterAllowed: true,
+  pageRangeMode: 'all', selectedPages: []
+};
+
+let pages = [];
+let activePageIdx = 0;
+let currentPreviewPageIdx = 0;
+
+const PAPER_SIZES = {
+  '4x6':    { label: '4×6 Photo', wmm: 101.6, hmm: 152.4 },
+  'a4':     { label: 'A4',        wmm: 210,   hmm: 297   },
+  'a5':     { label: 'A5',        wmm: 148,   hmm: 210   },
+  'letter': { label: 'Letter',    wmm: 215.9, hmm: 279.4 },
+  'legal':  { label: 'Legal',     wmm: 215.9, hmm: 355.6 },
+  'a3':     { label: 'A3',        wmm: 297,   hmm: 420   },
+  'a2':     { label: 'A2',        wmm: 420,   hmm: 594   },
+  'a1':     { label: 'A1',        wmm: 594,   hmm: 841   }
+};
+function currentPaper() {
+  const p = PAPER_SIZES[state.paperSize] || PAPER_SIZES.a4;
+  let w = p.wmm, h = p.hmm;
+  if (state.orientation === 'landscape') { const t = w; w = h; h = t; }
+  return { wmm: w, hmm: h };
+}
+let A4_DISPLAY_W = 280, A4_DISPLAY_H = 396;
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+function show(id) { document.getElementById(id).classList.remove('hidden'); }
+function hide(id) { document.getElementById(id).classList.add('hidden'); }
+function setStep(n) {
+  for (let i=1;i<=4;i++) {
+    const s = document.getElementById('s'+i);
+    s.className = 'step' + (i<n?' done':i===n?' active':'');
+    s.querySelector('.dot').textContent = i<n?'✓':i;
+  }
+  const hdr = document.querySelector('.shop-header');
+  if (hdr) hdr.style.display = (n === 2) ? 'none' : 'flex';
+}
+
+// INIT
+async function init() {
+  try {
+    const shopRes = await fetch(`/api/shop/${shopId}`);
+    if (shopRes.status === 403) {
+      const errData = await shopRes.json();
+      document.body.innerHTML = `<div style="max-width:420px;margin:80px auto;padding:30px;text-align:center;font-family:'Plus Jakarta Sans',sans-serif;"><div style="font-size:48px;margin-bottom:16px;">⚠️</div><h2 style="font-family:'Plus Jakarta Sans',sans-serif;font-size:20px;margin-bottom:10px;">Shop Abhi Active Nahi Hai</h2><p style="color:#7a7a8c;font-size:14px;">${errData.error}</p></div>`;
+      return;
+    }
+    if (shopRes.status === 404) {
+      document.body.innerHTML = `<div style="max-width:420px;margin:80px auto;padding:30px;text-align:center;font-family:'Plus Jakarta Sans',sans-serif;"><div style="font-size:48px;margin-bottom:16px;">❌</div><h2 style="font-family:'Plus Jakarta Sans',sans-serif;font-size:20px;">Shop Nahi Mila</h2></div>`;
+      return;
+    }
+    const shop = await shopRes.json();
+    if (shop.subscription_expired) {
+      document.body.innerHTML = `<div style="max-width:420px;margin:80px auto;padding:30px;text-align:center;font-family:'Plus Jakarta Sans',sans-serif;"><div style="font-size:52px;margin-bottom:16px;">⏸️</div><h2 style="font-family:'Plus Jakarta Sans',sans-serif;font-size:22px;margin-bottom:10px;">Shop Abhi Inactive Hai</h2><p style="color:#7a7a8c;font-size:14px;line-height:1.6;"><b style="color:#3a3740;">${shop.name}</b><br><span>Online print service abhi inactive hai.</span><br><span>Shop owner se counter par baat karo.</span></p></div>`;
+      return;
+    }
+    if (shop.paused) {
+      document.body.innerHTML = `<div style="max-width:420px;margin:80px auto;padding:30px;text-align:center;font-family:'Plus Jakarta Sans',sans-serif;"><div style="font-size:52px;margin-bottom:16px;">🏪</div><h2 style="font-family:'Plus Jakarta Sans',sans-serif;font-size:22px;margin-bottom:10px;">Shop Abhi Band Hai</h2><p style="color:#7a7a8c;font-size:14px;line-height:1.6;"><b style="color:#3a3740;">${shop.name}</b><br><span>Abhi temporarily band hai.</span><br><span>Thodi der baad dobara QR scan karo.</span></p></div>`;
+      return;
+    }
+    if (shop.supply_warning) {
+      const w = shop.supply_warning;
+      const banner = document.createElement('div');
+      banner.style.cssText = 'position:sticky;top:0;z-index:200;padding:10px 16px;text-align:center;font-size:13px;font-weight:700;font-family:sans-serif;' +
+        (w === 'no_paper' ? 'background:#fee2e2;color:#b91c1c;' : 'background:#fef3c7;color:#92400e;');
+      banner.textContent = w === 'no_paper'
+        ? '🔴 Shop mein paper khatam hai — print milne mein deri ho sakti hai, counter par puchh lo'
+        : '🟡 Shop mein ink kam hai — print quality halki ho sakti hai';
+      document.body.prepend(banner);
+    }
+    state.shopDuplexMode = shop.duplex_mode || '';
+    if (shop.shop_logo && shop.shop_logo.trim()) {
+      const box = document.getElementById('shopIconBox');
+      if (box) {
+        box.innerHTML = '<img src="' + shop.shop_logo + '" alt="" style="width:100%;height:100%;object-fit:contain;padding:5px;border-radius:16px;">';
+        box.style.background = '#fff';
+        box.style.padding = '0';
+        box.style.overflow = 'hidden';
+      }
+    }
+    if (shop.shop_notice && shop.shop_notice.trim()) {
+      const n = document.createElement('div');
+      n.style.cssText = 'background:linear-gradient(135deg,#f59e0b,#f97316);color:#fff;padding:12px 16px;border-radius:14px;margin:0 0 14px;font-weight:700;font-size:13.5px;text-align:center;box-shadow:0 4px 14px rgba(245,158,11,.3);';
+      n.textContent = '📢 ' + shop.shop_notice.trim();
+      const host = document.getElementById('secUpload') || document.body;
+      host.insertBefore(n, host.firstChild);
+    }
+    if (typeof applyAdvancedGate === 'function') applyAdvancedGate(shop);
+    if (typeof checkResumeHandoff === 'function') checkResumeHandoff();
+    state.priceBwDuplex    = parseFloat(shop.price_bw_duplex)    || 0;
+    state.priceColorDuplex = parseFloat(shop.price_color_duplex) || 0;
+    state.duplexBwOn    = shop.duplex_bw_enabled    !== false;
+    state.duplexColorOn = shop.duplex_color_enabled !== false;
+    if (typeof updateDuplexVisibility === 'function') updateDuplexVisibility();
+    document.getElementById('shopName').textContent = shop.name;
+    document.getElementById('shopAddr').textContent = '📍 ' + (shop.address || '');
+    document.getElementById('priceBWBadge').textContent = `B&W: ₹${shop.price_bw}/page`;
+    document.getElementById('priceColorBadge').textContent = `Color: ₹${shop.price_color}/page`;
+    document.getElementById('optBWPrice').textContent = `₹${shop.price_bw}/page`;
+    document.getElementById('optColorPrice').textContent = `₹${shop.price_color}/page`;
+    state.priceBW = parseFloat(shop.price_bw) || 0;
+    state.priceColor = parseFloat(shop.price_color) || 0;
+    state.shopPaymentMode = shop.payment_mode || 'both';
+    state.shopGateway = shop.payment_gateway || '';
+    state.razorpayKeyId = shop.razorpay_key_id || '';
+    state.onlineAllowed = (state.shopPaymentMode === 'both' || state.shopPaymentMode === 'online_only') && !!state.shopGateway;
+    state.counterAllowed = (state.shopPaymentMode === 'both' || state.shopPaymentMode === 'counter_only');
+  } catch(e) { toast('Shop load nahi hua'); }
+}
+init();
+
+let ORIGINAL_PDF = null;
+async function handleFileUpload(input) {
+  const files = Array.from(input.files || []);
+  if (!files.length) return;
+  input.value = '';
+  if (!pages.length && files.length === 1 && /\.pdf$/i.test(files[0].name || '') && files[0].size > 0) {
+    ORIGINAL_PDF = { file: files[0], pages: 0 };
+  } else {
+    ORIGINAL_PDF = null;
+  }
+  const isFirstUpload = !document.getElementById('secUpload').classList.contains('hidden');
+  const askFirst = isFirstUpload;
+  if (isFirstUpload) { hide('secUpload'); show('secEditor'); setStep(2); }
+  let failed = 0;
+  for (let fi = 0; fi < files.length; fi++) {
+    const file = files[fi];
+    const ext = file.name.split('.').pop().toLowerCase();
+    if (files.length > 1) toast(`⏳ File ${fi + 1}/${files.length}: ${file.name}`);
+    else toast('⏳ Document load ho raha hai...');
+    try {
+      if (ext === 'pdf') { await loadPdfAsPages(file); }
+      else { const srcCanvas = await fileToCanvas(file); addPage([srcCanvas]); }
+    } catch(e) { failed++; toast(`❌ ${file.name} load nahi hui: ` + e.message); }
+  }
+  if (files.length > 1 && !failed) toast(`✅ ${files.length} files load ho gayi!`);
+  if (isFirstUpload && pages.length) activePageIdx = 0;
+  renderEditor();
+  if (askFirst && pages.length) { try { showChoiceScreen(); } catch (e) { show('secEditor'); } }
+}
+
+async function fileToCanvas(file) {
+  const dataUrl = await new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = (e) => resolve(e.target.result);
+    reader.readAsDataURL(file);
+  });
+  const img = await new Promise((resolve) => {
+    const im = new Image();
+    im.onload = () => resolve(im);
+    im.src = dataUrl;
+  });
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  canvas.getContext('2d').drawImage(img, 0, 0);
+  return canvas;
+}
+
+async function loadPdfAsPages(file) {
+  const buf = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+  const RENDER_SCALE = pdf.numPages > 15 ? 2.8 : 3.4;
+  let loadedCount = 0;
+  for (let i = 1; i <= pdf.numPages; i++) {
+    toast(`⏳ Page ${i} / ${pdf.numPages} load ho raha hai...`);
+    try {
+      const page = await pdf.getPage(i);
+      const vp = page.getViewport({ scale: RENDER_SCALE });
+      const canvas = document.createElement('canvas');
+      canvas.width = vp.width;
+      canvas.height = vp.height;
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+      addPage([canvas], true);
+      loadedCount++;
+      await new Promise(resolve => setTimeout(resolve, 30));
+    } catch(pageErr) {
+      console.error(`Page ${i} render error:`, pageErr);
+      toast(`⚠️ Page ${i} load nahi hui, baaki pages continue ho rahe hain...`);
+    }
+  }
+  if (loadedCount === 0) throw new Error('Koi bhi page load nahi hui — PDF corrupt ho sakta hai');
+  toast(`✅ ${loadedCount} pages load ho gaye!`);
+}
+
+function createItemFromCanvas(sourceCanvas, isSecondaryItem) {
+  const a4W = A4_DISPLAY_W, a4H = A4_DISPLAY_H;
+  const srcRatio = sourceCanvas.width / sourceCanvas.height;
+  const maxWPercent = isSecondaryItem ? 0.65 : 0.92;
+  let w = a4W * maxWPercent;
+  let h = w / srcRatio;
+  if (h > a4H * 0.9) { h = a4H * 0.9; w = h * srcRatio; }
+  return {
+    id: 'item_' + Date.now() + '_' + Math.random().toString(36).slice(2,6),
+    originalCanvas: sourceCanvas,
+    sourceCanvas, workingCanvas: sourceCanvas,
+    brightness: 0, contrast: 0, rotation: 0, cropPoints: null,
+    x: isSecondaryItem ? a4W * 0.3 : (a4W - w) / 2,
+    y: isSecondaryItem ? a4H * 0.35 : (a4H - h) / 2,
+    w, h,
+    _ix: isSecondaryItem ? a4W * 0.3 : (a4W - w) / 2,
+    _iy: isSecondaryItem ? a4H * 0.35 : (a4H - h) / 2,
+    _iw: w, _ih: h
+  };
+}
+
+function addPage(sourceCanvases, skipUIRender) {
+  const items = sourceCanvases.map((c, idx) => createItemFromCanvas(c, idx > 0));
+  const pageObj = {
+    id: 'page_' + Date.now() + '_' + Math.random().toString(36).slice(2,6),
+    items,
+    activeItemId: items[0].id
+  };
+  pages.push(pageObj);
+  activePageIdx = pages.length - 1;
+  if (!skipUIRender) renderEditor();
+  if (ORIGINAL_PDF && !ORIGINAL_PDF.pages) ORIGINAL_PDF.pages = pages.length;
+}
+
+function triggerAddPage() { document.getElementById('fileInput').click(); }
+function triggerAddDocument() { document.getElementById('addDocInput').click(); }
+
+async function handleAddDocument(input) {
+  const files = Array.from(input.files || []);
+  if (!files.length) return;
+  input.value = '';
+  const page = getActivePageObj();
+  if (!page) { toast('⚠️ Pehle koi document upload karo'); return; }
+  for (let fi = 0; fi < files.length; fi++) {
+    const file = files[fi];
+    if (files.length > 1) toast(`⏳ File ${fi + 1}/${files.length}: ${file.name}`);
+    else toast('⏳ Document load ho raha hai...');
+    try {
+      const ext = file.name.split('.').pop().toLowerCase();
+      if (ext === 'pdf') {
+        const buf = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+        for (let pg = 1; pg <= pdf.numPages; pg++) {
+          const pdfPage = await pdf.getPage(pg);
+          const vp = pdfPage.getViewport({ scale: 3.4 });
+          const canvas = document.createElement('canvas');
+          canvas.width = vp.width; canvas.height = vp.height;
+          await pdfPage.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+          const newItem = createItemFromCanvas(canvas, true);
+          page.items.push(newItem);
+          page.activeItemId = newItem.id;
+        }
+        if (pdf.numPages > 1) toast(`✅ ${pdf.numPages} pages isi canvas par add ho gaye`);
+      } else {
+        const canvas = await fileToCanvas(file);
+        const newItem = createItemFromCanvas(canvas, true);
+        page.items.push(newItem);
+        page.activeItemId = newItem.id;
+      }
+    } catch(e) { toast(`❌ ${file.name} load nahi hua: ` + e.message); }
+  }
+  renderEditor();
+  toast('✅ Add ho gaya!');
+}
+
+function setServiceBadge() {
+  const b = document.getElementById('serviceBadge'), t = document.getElementById('serviceBadgeTxt');
+  if (!b) return;
+  if (state.service === 'photo4x6') { t.textContent = '📷 4×6 Photo — ' + (state.photoCount||4) + ' Photos'; b.style.display='block'; }
+  else if (state.service === 'resume') { t.textContent = '📄 Resume Print'; b.style.display='block'; }
+  else b.style.display = 'none';
+  const bw = document.getElementById('priceBWBadge');
+  const cl = document.getElementById('priceColorBadge');
+  if (bw && cl) {
+    const rate = (typeof getServiceRate === 'function') ? getServiceRate() : 0;
+    if (state.service === 'photo4x6' && rate > 0) {
+      bw.style.display = 'none';
+      cl.textContent = '📷 ' + state.photoCount + ' Photos: ₹' + rate + '/sheet';
+    } else if (state.service === 'resume' && rate > 0) {
+      bw.style.display = 'none';
+      cl.textContent = '📄 Resume: ₹' + rate;
+    } else {
+      bw.style.display = '';
+      if (state.priceBW) bw.textContent = 'B&W: ₹' + state.priceBW + '/page';
+      if (state.priceColor) cl.textContent = 'Color: ₹' + state.priceColor + '/page';
+    }
+  }
+}
+
+function _activeItem() {
+  const page = getActivePageObj();
+  return page ? page.items.find(i => i.id === page.activeItemId) : null;
+}
+function _scaleItem(item, f) {
+  if (!item._baseW) { item._baseW = item.w; item._baseH = item.h; }
+  const cx = item.x + item.w/2, cy = item.y + item.h/2;
+  item.w = Math.max(40, item._baseW * f);
+  item.h = Math.max(40, item._baseH * f);
+  item.x = cx - item.w/2; item.y = cy - item.h/2;
+}
+function zoomSliderInput(v) {
+  const item = _activeItem(); if (!item) return;
+  if (!item._baseW) { item._baseW = item.w; item._baseH = item.h; }
+  _scaleItem(item, 0.3 + (v/100) * 2.7);
+  renderEditor();
+}
+function syncZoomSlider() {
+  const item = _activeItem(), s = document.getElementById('zoomSlider');
+  if (!item || !s) return;
+  if (!item._baseW) { item._baseW = item.w; item._baseH = item.h; }
+  s.value = Math.max(0, Math.min(100, Math.round(((item.w/item._baseW) - 0.3) / 2.7 * 100)));
+}
+
+let _pinch = null;
+document.addEventListener('touchstart', (e) => {
+  if (!document.getElementById('photoCropModal') && e.touches.length === 2 && _activeItem() && !document.getElementById('secEditor').classList.contains('hidden')) {
+    const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    const item = _activeItem();
+    _pinch = { d, w: item.w, h: item.h };
+  }
+}, { passive: true });
+document.addEventListener('touchmove', (e) => {
+  if (_pinch && e.touches.length === 2) {
+    e.preventDefault();
+    const item = _activeItem(); if (!item) return;
+    const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    const f = d / _pinch.d;
+    const cx = item.x + item.w/2, cy = item.y + item.h/2;
+    item.w = Math.max(40, _pinch.w * f);
+    item.h = Math.max(40, _pinch.h * f);
+    item.x = cx - item.w/2; item.y = cy - item.h/2;
+    if (!window.__pinchRaf) window.__pinchRaf = requestAnimationFrame(() => { renderEditor(); window.__pinchRaf = null; });
+  }
+}, { passive: false });
+document.addEventListener('touchend', () => { if (_pinch) { _pinch = null; syncZoomSlider(); } });
+
+function getActivePageObj() { return pages[activePageIdx] || null; }
+function getActiveItem() {
+  const page = getActivePageObj();
+  if (!page) return null;
+  return page.items.find(i => i.id === page.activeItemId) || page.items[0] || null;
+}
+function setActiveItem(itemId) {
+  const page = getActivePageObj();
+  if (!page) return;
+  page.activeItemId = itemId;
+  renderEditor();
+  syncZoomSlider();
+}
+
+function renderEditor() { renderCanvasItems(); renderPageIndicator(); }
+
+function renderCanvasItems() {
+  const a4 = document.getElementById('a4Canvas');
+  a4.innerHTML = '';
+  const page = getActivePageObj();
+  if (!page) return;
+  page.items.forEach(item => {
+    const isActive = item.id === page.activeItemId;
+    const div = document.createElement('div');
+    div.className = 'canvas-doc' + (isActive ? ' active' : '');
+    div.style.left = item.x + 'px';
+    div.style.top = item.y + 'px';
+    div.style.width = item.w + 'px';
+    div.style.height = item.h + 'px';
+    div.style.zIndex = isActive ? 5 : 1;
+    const img = document.createElement('img');
+    img.src = item.workingCanvas.toDataURL('image/jpeg', 0.92);
+    div.appendChild(img);
+    const resizeHandle = document.createElement('div');
+    resizeHandle.className = 'resize-handle';
+    div.appendChild(resizeHandle);
+    if (page.items.length > 1) {
+      const removeHandle = document.createElement('div');
+      removeHandle.className = 'remove-item-handle';
+      removeHandle.textContent = '\u2715';
+      removeHandle.onclick = (e) => { e.stopPropagation(); removeItem(item.id); };
+      div.appendChild(removeHandle);
+    }
+    div.addEventListener('pointerdown', (e) => {
+      if (e.target === resizeHandle) return;
+      setActiveItem(item.id);
+      onItemPointerDown(e, item.id, 'move');
+    });
+    resizeHandle.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      setActiveItem(item.id);
+      onItemPointerDown(e, item.id, 'resize');
+    });
+    a4.appendChild(div);
+  });
+}
+
+function removeItem(itemId) {
+  const page = getActivePageObj();
+  if (!page || page.items.length <= 1) return;
+  page.items = page.items.filter(i => i.id !== itemId);
+  if (page.activeItemId === itemId) page.activeItemId = page.items[0].id;
+  renderEditor();
+  toast('\uD83D\uDDD1\uFE0F Document hata diya');
+}
+
+let dragState = null;
+function onItemPointerDown(e, itemId, mode) {
+  e.preventDefault();
+  const page = getActivePageObj();
+  const item = page.items.find(i => i.id === itemId);
+  if (!item) return;
+  dragState = { itemId, mode, startX: e.clientX, startY: e.clientY, startPX: item.x, startPY: item.y, startW: item.w, startH: item.h };
+  document.addEventListener('pointermove', onItemPointerMove);
+  document.addEventListener('pointerup', onItemPointerUp);
+}
+function onItemPointerMove(e) {
+  if (!dragState) return;
+  const page = getActivePageObj();
+  if (!page) return;
+  const item = page.items.find(i => i.id === dragState.itemId);
+  if (!item) return;
+  const dx = e.clientX - dragState.startX;
+  const dy = e.clientY - dragState.startY;
+  if (dragState.mode === 'move') {
+    item.x = dragState.startPX + dx;
+    item.y = dragState.startPY + dy;
+  } else {
+    const newW = Math.max(40, dragState.startW + dx);
+    const ratio = dragState.startW / dragState.startH;
+    item.w = newW;
+    item.h = newW / ratio;
+  }
+  renderCanvasItems();
+}
+function onItemPointerUp() {
+  dragState = null;
+  document.removeEventListener('pointermove', onItemPointerMove);
+  document.removeEventListener('pointerup', onItemPointerUp);
+}
+
+// PAGE NAVIGATION
+function renderPageIndicator() {
+  const indicator = document.getElementById('pageIndicator');
+  indicator.textContent = `Showing Page ${activePageIdx + 1} of ${pages.length} Pages`;
+  const prevBtn = document.getElementById('editorPrevBtn');
+  const nextBtn = document.getElementById('editorNextBtn');
+  const showNav = pages.length > 1;
+  prevBtn.classList.toggle('hidden-btn', !showNav);
+  nextBtn.classList.toggle('hidden-btn', !showNav);
+  prevBtn.disabled = activePageIdx <= 0;
+  nextBtn.disabled = activePageIdx >= pages.length - 1;
+}
+function changeEditorPage(delta) {
+  const newIdx = activePageIdx + delta;
+  if (newIdx < 0 || newIdx >= pages.length) return;
+  activePageIdx = newIdx;
+  renderEditor();
+}
+
+// === बाकी सहायक फंक्शन्स (जो फ़ाइल में अधूरे थे) ===
+// 1) PDF तैयार करना / अपलोड करना
+let _uploadedFileUrl = null;
+
+function pagesToPdfBlob() {
+  const { jsPDF } = window.jspdf;
+  const paper = currentPaper();
+  const orientation = paper.wmm > paper.hmm ? 'landscape' : 'portrait';
+  const doc = new jsPDF({ unit: 'mm', format: [paper.wmm, paper.hmm], orientation });
+  pages.forEach((p, idx) => {
+    if (idx > 0) doc.addPage([paper.wmm, paper.hmm], orientation);
+    p.items.forEach(it => {
+      const x = (it.x / A4_DISPLAY_W) * paper.wmm;
+      const y = (it.y / A4_DISPLAY_H) * paper.hmm;
+      const w = (it.w / A4_DISPLAY_W) * paper.wmm;
+      const h = (it.h / A4_DISPLAY_H) * paper.hmm;
+      const data = it.workingCanvas.toDataURL('image/jpeg', 0.92);
+      doc.addImage(data, 'JPEG', x, y, w, h);
+    });
+  });
+  return doc.output('blob');
+}
+
+// 2) preview + page range
+function renderPreviewPage(idx) {
+  currentPreviewPageIdx = idx;
+  const img = document.getElementById('finalPreviewImg');
+  const p = pages[idx];
+  if (!p) return;
+  img.src = p.items[0].workingCanvas.toDataURL('image/jpeg', 0.92);
+  document.getElementById('curPgNum').textContent = idx + 1;
+  document.getElementById('totalPgNum').textContent = pages.length;
+}
+function changePreviewPage(delta) {
+  const n = currentPreviewPageIdx + delta;
+  if (n < 0 || n >= pages.length) return;
+  renderPreviewPage(n);
+}
+function setPageRangeMode(mode) {
+  state.pageRangeMode = mode;
+  document.getElementById('rangeAllBtn').classList.toggle('on', mode === 'all');
+  document.getElementById('rangeCustomBtn').classList.toggle('on', mode === 'custom');
+  document.getElementById('rangeInput').classList.toggle('hidden', mode !== 'custom');
+  if (mode === 'all') state.selectedPages = [];
+  updateRangeFromInput();
+}
+function parseRange(str, total) {
+  const set = new Set();
+  String(str || '').split(',').forEach(part => {
+    part = part.trim();
+    if (!part) return;
+    const m = part.match(/^(\d+)\s*-\s*(\d+)$/);
+    if (m) {
+      let a = Math.max(1, parseInt(m[1], 10));
+      let b = Math.min(total, parseInt(m[2], 10));
+      for (let i = a; i <= b; i++) set.add(i);
+    } else {
+      const n = parseInt(part, 10);
+      if (n >= 1 && n <= total) set.add(n);
+    }
+  });
+  return Array.from(set).sort((a,b) => a-b);
+}
+function updateRangeFromInput() {
+  if (state.pageRangeMode !== 'custom') { state.selectedPages = []; return; }
+  state.selectedPages = parseRange(document.getElementById('rangeInput').value, pages.length);
+}
+
+// 3) Options (color/copies/duplex/price)
+function setColorMode(mode) {
+  state.colorMode = mode;
+  document.getElementById('optBW').classList.toggle('sel', mode === 'bw');
+  document.getElementById('optColor').classList.toggle('sel', mode === 'color');
+  if (typeof updateDuplexVisibility === 'function') updateDuplexVisibility();
+  updatePriceSummary();
+}
+function changeCopies(delta) {
+  if (state.duplex && state.shopDuplexMode === 'manual') { state.copies = 1; }
+  state.copies = Math.max(1, Math.min(50, state.copies + delta));
+  document.getElementById('copiesNum').textContent = state.copies;
+  updatePriceSummary();
+}
+function getEffectivePageCount() {
+  return (state.selectedPages && state.selectedPages.length) ? state.selectedPages.length : pages.length;
+}
+function toggleDuplex() {
+  state.duplex = !state.duplex;
+  document.getElementById('optDuplex').classList.toggle('sel', state.duplex);
+  updatePriceSummary();
+}
+function updateDuplexVisibility() {
+  const row = document.getElementById('duplexRow');
+  if (!row) return;
+  let show = !!state.shopDuplexMode;
+  if (state.colorMode === 'color' && state.duplexColorOn === false) show = false;
+  if (state.colorMode === 'bw' && state.duplexBwOn === false) show = false;
+  row.style.display = show ? 'block' : 'none';
+  if (!show) state.duplex = false;
+  const note = document.getElementById('duplexCopyNote');
+  if (note) note.style.display = (state.shopDuplexMode === 'manual' && state.duplex) ? 'block' : 'none';
+}
+function updatePriceSummary() {
+  const pagesCount = getEffectivePageCount();
+  const copies = state.copies || 1;
+  const pricePerPage = state.colorMode === 'color' ? state.priceColor : state.priceBW;
+  const total = pagesCount * copies * pricePerPage;
+  document.getElementById('sumType').textContent = state.colorMode === 'color' ? 'Color Print' : 'B&W Print';
+  document.getElementById('sumPerPage').textContent = `₹${pricePerPage}/page`;
+  document.getElementById('sumPages').textContent = `${pagesCount} page${pagesCount>1?'s':''} × ${copies} copy`;
+  document.getElementById('sumPagesAmt').textContent = `₹${total}`;
+  document.getElementById('sumTotal').textContent = `₹${total}`;
+}
+
+// 4) नेविगेशन (steps)
+function backToUpload() { hide('secEditor'); show('secUpload'); setStep(1); }
+function goToPreview() {
+  // सीधा PDF बनाने के बजाय preview दिखाएं
+  renderPreviewPage(0);
+  document.getElementById('previewPageNav').style.display = pages.length > 1 ? 'flex' : 'none';
+  document.getElementById('pageRangeBox').style.display = pages.length > 1 ? 'block' : 'none';
+  document.getElementById('rangeTotalPages').textContent = pages.length;
+  setPageRangeMode('all');
+  hide('secEditor'); show('secPreviewStep'); setStep(3);
+}
+function backToEditor() { hide('secPreviewStep'); show('secEditor'); setStep(2); }
+function goToOptions() {
+  // अगर selectedPages खाली है तो सभी पेज
+  if (state.pageRangeMode === 'custom') {
+    updateRangeFromInput();
+    if (!state.selectedPages.length) { toast('⚠️ कृपया सही पेज नंबर डालें'); return; }
+  }
+  hide('secPreviewStep'); show('secOptions'); setStep(4);
+  updatePriceSummary();
+}
+function backToPreviewStep() { hide('secOptions'); show('secPreviewStep'); setStep(3); }
+function goToPayment() {
+  hide('secOptions'); show('secPayment');
+  const note = document.getElementById('payNote');
+  if (note) note.textContent = state.counterAllowed ? 'काउंटर पर नकद भुगतान करें' : 'ऑनलाइन भुगतान उपलब्ध नहीं है';
+  if (!state.counterAllowed) document.getElementById('counterBtn').style.display = 'none';
+  if (!state.onlineAllowed) document.getElementById('onlineBtn').style.display = 'none';
+}
+function backToOptions() { hide('secPayment'); show('secOptions'); }
+
+// 5) अपलोड और पेमेंट
+async function uploadPreparedPdf(blob, fileName) {
+  const fd = new FormData();
+  fd.append('uploadToken', 'local');
+  fd.append('file', blob, fileName);
+  const res = await fetch('/api/upload', { method: 'POST', body: fd });
+  const data = await res.json();
+  if (!data.success) throw new Error(data.error || 'Upload failed');
+  return data;
+}
+async function payCounter() {
+  if (!pages.length) { toast('❌ File upload karo pehle!'); return; }
+  try {
+    const totalPages = getEffectivePageCount();
+    const blob = (ORIGINAL_PDF && ORIGINAL_PDF.pages === pages.length && state.pageRangeMode === 'all' &&
+                  !state.selectedPages.length && state.colorMode === 'bw' && !state.duplex) ? ORIGINAL_PDF.file : pagesToPdfBlob();
+    const fileName = (ORIGINAL_PDF && blob === ORIGINAL_PDF.file) ? ORIGINAL_PDF.file.name : 'document.pdf';
+    toast('📤 File upload ho rahi hai...');
+    const up = await uploadPreparedPdf(blob, fileName);
+    const confirmRes = await fetch('/api/upload/confirm', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        shopId, secureUrl: up.secure_url, fileName, publicId: up.public_id,
+        copies: state.copies, totalPages, colorMode: state.colorMode,
+        paperSize: state.paperSize, orientation: state.orientation, duplex: state.duplex
+      })
+    });
+    const conf = await confirmRes.json();
+    if (!conf.success) throw new Error(conf.error || 'Order confirm failed');
+    state.jobId = conf.jobId;
+    const res = await fetch('/api/payment/counter', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jobId: state.jobId,
+        colorMode: state.colorMode,
+        copies: state.copies,
+        totalPages,
+        selectedPages: state.selectedPages,
+        duplex: state.duplex
+      })
+    });
+    const data = await res.json();
+    if (data.success) { showSuccess('counter', data.amount); }
+    else { toast('❌ Error: ' + (data.error || 'Try again')); }
+  } catch(e) { toast('❌ Network error: ' + e.message); }
+}
+function payOnline() {
+  toast('Online payment अभी उपलब्ध नहीं है, काउंटर पर भुगतान करें');
+}
+function showSuccess(mode, amount) {
+  hide('secUpload'); hide('secChoice'); hide('secEditor'); hide('secPreviewStep'); hide('secOptions'); hide('secPayment');
+  document.getElementById('secSuccess').classList.add('show');
+  document.getElementById('orderId').textContent = 'ORDER #' + (state.jobId || '');
+  document.getElementById('finalAmount').textContent = '₹' + amount;
+  document.getElementById('successIcon').className = 'sicon ' + (mode === 'counter' ? 'counter' : 'online');
+  document.getElementById('collectTitle').textContent = mode === 'counter' ? '🏪 काउंटर पर जाएं!' : '✅ भुगतान सफल!';
+  document.getElementById('collectMsg').textContent = mode === 'counter'
+    ? 'कृपया काउंटर पर जाकर भुगतान करें। भुगतान के बाद प्रिंट शुरू हो जाएगा।'
+    : 'आपका भुगतान हो गया है, प्रिंट शुरू हो रहा है।';
+  document.getElementById('collectBox').className = 'collect-box ' + (mode === 'counter' ? 'counter' : 'online');
+}
+function sendFeedback(up) {
+  const box = document.getElementById('fbThanks');
+  if (box) box.style.display = 'block';
+  try { fetch('/api/jobs/' + state.jobId + '/feedback', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ up }) }); } catch(e) {}
+}
+function downloadMyPdf() {
+  if (!pages.length) return;
+  const blob = pagesToPdfBlob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'document.pdf';
+  a.click();
+}
+function showChoiceScreen() { show('secChoice'); hide('secEditor'); }
+function chooseAllGood() { hide('secChoice'); show('secPreviewStep'); renderPreviewPage(0); document.getElementById('previewPageNav').style.display = pages.length > 1 ? 'flex' : 'none'; document.getElementById('pageRangeBox').style.display = pages.length > 1 ? 'block' : 'none'; document.getElementById('rangeTotalPages').textContent = pages.length; setPageRangeMode('all'); setStep(3); }
+function chooseEdit() { hide('secChoice'); show('secEditor'); setStep(2); }
+function cropCancel() { hide('cropOverlay'); }
+function cropFullPhoto() {}
+function cropApply() { hide('cropOverlay'); }
+
+// नए चर जो अधूरे थे
+let PHOTO_SHEET = null, PHOTO_BORDER = { on:false, width:4 };
+function cancelPhotoCrop() { document.getElementById('photoCropModal')?.remove(); }
+function finishPhotoCrop() { document.getElementById('photoCropModal')?.remove(); }
+function __cropSetScale(s) { if (__crop) { __crop.s = Math.max(__crop.minS, s); __cropApply(); } }
+function __cropApply() { if (!__crop) return; const img = document.getElementById('cropImg'); if (img) img.style.transform = `translate(${__crop.tx}px, ${__crop.ty}px) scale(${__crop.s})`; }
+
+// कुछ नकली/डिफ़ॉल्ट फंक्शन्स ताकि बटन क्रैश न करें
+function toolAutoA4() {}
+function toolToggleRotate() {}
+function toolToggleAdjust() {}
+function toolPerspectiveCrop() {}
+function toolToggleBorder() {}
+function toggleBorderOn() {}
+function onBorderSlider() {}
+function onRotateSlider() {}
+function nudgeRotation() {}
+function resetRotation() {}
+function applyAdjustments() {}
+function resetAdjustments() {}
+function changePaperSize() {}
+function toggleOrientation() {}
+function miniBack() {}
+function miniConfirm() {}
+function toggleMiniBorder() {}
+function updateMiniOpts() {}
 </script>
 </body>
 </html>
