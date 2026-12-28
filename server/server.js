@@ -101,11 +101,12 @@ async function api(req,res,u){
    if(!j)return json(res,404,{success:false,error:'Job not found'});
    j.status='waiting';
    j.payment_status='counter';
-   // colorMode (और copies/totalPages) ज़रूर अपडेट करें, ताकि एजेंट को सही मोड मिले
+   // colorMode, copies, totalPages, selectedPages और duplex—सब अपडेट करें
    j.colorMode = x.colorMode || j.colorMode;
    j.copies = x.copies || j.copies;
    j.totalPages = x.totalPages || j.totalPages;
    j.selectedPages = Array.isArray(x.selectedPages) ? x.selectedPages.join(',') : (x.selectedPages || "");
+   j.duplex = !!x.duplex;
    j.amount=calcAmount({...x,shopId:j.shopId,totalPages:x.totalPages,copies:x.copies,colorMode:x.colorMode});
    save();
    return json(res,200,{success:true,amount:j.amount});
