@@ -42,6 +42,9 @@ function seed(){
     bw_price:10,
     price_bw:10,
     price_color:20,
+    duplex_mode:'auto',
+    duplex_bw_enabled:true,
+    duplex_color_enabled:true,
     agent_token:'agent_demo',
     agent_id:null,
     created_at:new Date().toISOString()
